@@ -9,7 +9,7 @@ const fs = require('fs');
 require('dotenv').config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 10000;
 
 // ============ MIDDLEWARE ============
 app.use(cors({
@@ -32,12 +32,16 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage: storage });
 
-// ============ DATABASE CONNECTION ============
+// ============ DATABASE CONNECTION WITH SSL ============
 const db = mysql.createConnection({
     host: process.env.DB_HOST || 'localhost',
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME || 'mulungushi_db'
+    database: process.env.DB_NAME || 'mulungushi_db',
+    port: process.env.DB_PORT || 3306,
+    ssl: {
+        rejectUnauthorized: false  // Required for Aiven
+    }
 });
 
 db.connect((err) => {
@@ -223,6 +227,28 @@ app.post('/api/missing-results', verifyToken, upload.single('file'), (req, res) 
     );
 });
 
+// ============ REMARKS ============
+
+app.post('/api/remarks', verifyToken, upload.single('letter'), (req, res) => {
+    const { name, studentNumber, course, phone, reason } = req.body;
+    const letterUrl = req.file ? `/uploads/${req.file.filename}` : null;
+    
+    if (!name || !studentNumber || !course || !phone) {
+        return res.status(400).json({ error: 'All fields are required' });
+    }
+    
+    db.query(
+        `INSERT INTO remarks 
+        (name, student_number, course, phone, reason, letter_url, user_id) 
+        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [name, studentNumber, course, phone, reason, letterUrl, req.userId],
+        (err, result) => {
+            if (err) return res.status(500).json({ error: 'Database error' });
+            res.json({ message: '✅ Remark request submitted!', id: result.insertId });
+        }
+    );
+});
+
 // ============ PAST PAPERS ============
 
 app.get('/api/past-papers', (req, res) => {
@@ -271,7 +297,7 @@ app.get('/api/contact', (req, res) => {
 });
 
 // ============ START SERVER ============
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
     console.log(`🚀 Backend running on http://localhost:${PORT}`);
     console.log('📋 Secure API endpoints ready!');
 });
